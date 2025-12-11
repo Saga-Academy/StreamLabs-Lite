@@ -1,297 +1,443 @@
-<!--
-streamlabs-lite.html
-Single-file HTML app you can put on GitHub Pages.
-Features:
- - webcam + mic preview
- - simple SVG avatar builder (choose face color, eyes, mouth)
- - composite avatar over video using <canvas>
- - "Publish" button that creates a WebRTC offer and POSTs the SDP to a configurable signaling endpoint
-
-IMPORTANT: Browsers cannot directly push RTMP to social platforms. To publish to YouTube/Facebook/Twitch you need a media server (self-hosted or cloud) that accepts a browser WebRTC publish and forwards it as RTMP to the platform.
-
-Recommended free/self-hosted servers:
- - MediaMTX (zero-dep media router) - https://github.com/bluenviron/mediamtx
- - kurento / kurento-rtmp demo - https://github.com/godka/kurento-rtmp
- - api.video browser-to-rtmp tools (example client libs) - https://www.npmjs.com/package/@api.video/browser-to-rtmp
-
-Read the chat response for links and a short how-to.
--->
-
 <!doctype html>
 <html lang="en">
 <head>
   <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width,initial-scale=1" />
-  <title>StreamLabs Lite — Browser streamer + Avatar</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no" />
+  <title>Streamlabs Lite • Mobile</title>
+  <meta name="theme-color" content="#5e2cff">
+  <link rel="manifest" href="data:application/manifest+json,{
+    \"name\":\"Streamlabs Lite\",
+    \"short_name\":\"Streamlabs\",
+    \"start_url\":\".\",
+    \"display\":\"standalone\",
+    \"background_color\":\"#0f0b24\",
+    \"theme_color\":\"#5e2cff\",
+    \"icons\":[{\"src\":\"https://streamlabs.com/favicon.ico\",\"sizes\":\"192x192\",\"type\":\"image/png\"}]
+  }">
   <style>
-    :root{font-family:Inter,system-ui,Segoe UI,Roboto,Arial;margin:0}
-    body{display:flex;gap:1rem;padding:18px;background:#0b1020;color:#eef2ff}
-    .col{display:flex;flex-direction:column;gap:12px}
-    .left{width:640px}
-    video, canvas{width:100%;border-radius:10px;box-shadow:0 6px 18px rgba(0,0,0,0.6)}
-    .controls{background:#0f1724;padding:12px;border-radius:10px}
-    label,input,select,button{display:block;margin:6px 0}
-    .avatar-tools{display:flex;gap:8px;align-items:center}
-    .small{width:42px}
-    .hint{color:#9aa6c6;font-size:13px}
-    footer{font-size:12px;color:#9aa6c6}
+    :root {
+      --bg: #0f0b24;
+      --card: #14122a;
+      --accent: #8b46ff;
+      --accent2: #5e2cff;
+      --text: #e0d9ff;
+      --text-muted: #9d8df1;
+      --border: #2a2266;
+      --success: #00ff9d;
+    }
+    * { box-sizing: border-box; margin:0; padding:0; }
+    body {
+      font-family: 'Segoe UI', system-ui, sans-serif;
+      background: linear-gradient(135deg, #0f0b24 0%, #1a1042 100%);
+      color: min-height: 100vh;
+      color: var(--text);
+      padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+      padding-bottom: max(20px, env(safe-area-inset-bottom));
+    }
+    .container {
+      max-width: 480px;
+      margin: 0 auto;
+      padding: 12px;
+    }
+    .header {
+      text-align: center;
+      padding: 20px 0 10px;
+    }
+    .logo {
+      font-size: 28px;
+      font-weight: 800;
+      background: linear-gradient(90deg, #8b46ff, #00ff9d);
+      -webkit-background-clip: text;
+      background-clip: text;
+      color: transparent;
+    }
+    .subtitle { font-size: 14px; color: var(--text-muted); margin-top: 4px; }
+
+    .card {
+      background: var(--card);
+      border-radius: 16px;
+      padding: 18px;
+      margin-bottom: 16px;
+      border: 1px solid var(--border);
+      box-shadow: 0 8px 25px rgba(0,0,0,0.4);
+    }
+    .preview-wrapper {
+      position: relative;
+      border-radius: 14px;
+      overflow: hidden;
+      background: #000;
+      margin-bottom: 12px;
+    }
+    video, canvas {
+      width: 100%;
+      height: auto;
+      display: block;
+      border-radius: 14px;
+    }
+    .status {
+      position: absolute;
+      top: 12px;
+      left: 12px;
+      background: rgba(0,0,0,0.7);
+      color: #fff;
+      padding: 6px 12px;
+      border-radius: 30px;
+      font-size: 13px;
+      font-weight: 600;
+    }
+    .live-dot {
+      width: 10px;
+      height: 10px;
+      background: #ff0066;
+      border-radius: 50%;
+      display: inline-block;
+      margin-right: 6px;
+      animation: pulse 1.5s infinite;
+    }
+    @keyframes pulse { 0%{opacity:1} 50%{opacity:0.5} 100%{opacity:1} }
+
+    h3 {
+      margin: 0 0 14px;
+      font-size: 17px;
+      color: #fff;
+    }
+    label {
+      display: block;
+      margin: 12px 0 6px;
+      font-size: 14px;
+      color: var(--text-muted);
+    }
+    input, select, button {
+      width: 100%;
+      padding: 12px 14px;
+      border-radius: 10px;
+      border: none;
+      font-size: 15px;
+      margin-bottom: 8px;
+    }
+    input, select {
+      background: #1e1947;
+      color: white;
+      border: 1px solid var(--border);
+    }
+    select { appearance: none; background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8'%3E%3Cpath fill='%238b46ff' d='M1 0l5 6 5-6z'/%3E%3C/svg%3E"); background-repeat: no-repeat; background-position: right 14px center; }
+    button {
+      background: var(--accent2);
+      color: white;
+      font-weight: 600;
+      cursor: pointer;
+      transition: all 0.2s;
+    }
+    button:active { transform: scale(0.96); }
+    button.success { background: var(--success); }
+    button:disabled { opacity: 0.5; cursor: not-allowed; }
+
+    .row {
+      display: flex;
+      gap: 10px;
+      align-items: center;
+    }
+    .color-picker {
+      width: 60px !important;
+      height: 60px;
+      padding: 0;
+      border-radius: 12px;
+    }
+    .avatar-preview {
+      width: 100%;
+      height: 200px;
+      background: #0d0821;
+      border-radius: 12px;
+      display: center;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      margin: 12px 0;
+    }
+    .footer {
+      text-align: center;
+      font-size: 12px;
+      color: var(--text-muted);
+      margin-top: 30px;
+      padding: 20px;
+    }
+    .collapsible {
+      cursor: pointer;
+      user-select: none;
+    }
+    .collapsible::after {
+      content: '▼';
+      float: right;
+      font-size: 12px;
+      transition: transform 0.3s;
+    }
+    .collapsible.active::after { transform: rotate(180deg); }
+    .panel { display: none; padding-top: 12px; }
+    .panel.active { display: block; animation: slide 0.4s; }
+    @keyframes slide { from {opacity:0;height:0} to {opacity:1;height:auto} }
+
+    @media (min-width: 768px) {
+      .container { max-width: 420px; }
+    }
   </style>
 </head>
 <body>
-  <div class="col left">
-    <div>
-      <div style="display:flex;gap:8px;align-items:center;justify-content:space-between">
-        <h2 style="margin:0">StreamLabs Lite</h2>
-        <div class="hint">Preview & publish (requires media gateway)</div>
-      </div>
-      <video id="preview" autoplay muted playsinline></video>
-      <canvas id="composite" style="display:none"></canvas>
+  <div class="container">
+    <div class="header">
+      <div class="logo">Streamlabs Lite</div>
+      <div class="subtitle">Mobile Browser Streaming + Avatar</div>
     </div>
 
-    <div class="controls">
-      <strong>Local preview / avatar overlay</strong>
-      <div class="avatar-tools">
-        <label>Face:</label>
-        <input id="faceColor" class="small" type="color" value="#ffd59e">
-        <label>Eyes:</label>
-        <select id="eyeStyle">
-          <option value="normal">Normal</option>
-          <option value="angry">Angry</option>
-          <option value="happy">Happy</option>
-        </select>
-        <label>Mouth:</label>
-        <select id="mouthStyle">
-          <option value="smile">Smile</option>
-          <option value="flat">Flat</option>
-          <option value="surprised">Surprised</option>
-        </select>
-        <button id="toggleAvatar">Toggle Avatar</button>
+    <!-- Preview -->
+    <div class="card">
+      <div class="preview-wrapper">
+        <video id="preview" autoplay muted playsinline></video>
+        <canvas id="composite"></canvas>
+        <div class="status" id="status">READY</div>
       </div>
 
-      <hr />
-      <div>
-        <label for="serverUrl">Signaling endpoint (your media gateway)</label>
-        <input id="serverUrl" placeholder="https://your-gateway.example.com/webrtc-publish" style="width:100%" />
-        <div class="hint">Example: a self-hosted MediaMTX / kurento endpoint that accepts SDP offers and returns answers. See README in chat for exact server setup links.</div>
-
-        <label for="publishBtn">Publish</label>
-        <button id="publishBtn">Start Publish (WebRTC → gateway)</button>
-        <button id="stopBtn" disabled>Stop Publish</button>
+      <!-- Avatar Controls -->
+      <div class="collapsible" id="avatarToggle">
+        <h3>🎭 Avatar Overlay <span style="color:#8b46ff">(click to expand)</span></h3>
       </div>
-
-      <hr />
-      <div class="hint">Quick steps:
-        <ol>
-          <li>Put this file on GitHub and enable GitHub Pages (or host anywhere HTTPS).</li>
-          <li>Run a media gateway (MediaMTX/nginx-rtmp+kurento/SRS) that accepts WebRTC or accepts incoming chunks and forwards to RTMP targets (YouTube/Facebook/Twitch).</li>
-          <li>Enter that gateway's signaling URL above and press "Start Publish". The gateway will answer with an SDP and accept your camera+mic tracks and forward them to the social RTMP destination you configured.</li>
-        </ol>
+      <div class="panel" id="avatarPanel">
+        <div class="row">
+          <div style="flex:1">
+            <label>Face Color</label>
+            <input type="color" id="faceColor" value="#ffdbac" class="color-picker">
+          </div>
+          <div style="flex:2">
+            <label>Eyes</label>
+            <select id="eyeStyle">
+              <option>Normal</option>
+              <option>Happy</option>
+              <option>Angry</option>
+              <option>Wink</option>
+            </select>
+          </div>
+          <div style="flex:2">
+            <label>Mouth</label>
+            <select id="mouthStyle">
+              <option>Smile</option>
+              <option>Flat</option>
+              <option>Surprised</option>
+              <option>Tongue</option>
+            </select>
+          </div>
+        </div>
+        <button id="toggleAvatarBtn">Hide Avatar Overlay</button>
+        <div class="avatar-preview" id="avatarPreview"></div>
       </div>
     </div>
 
-    <footer>This demo is a lightweight front-end. For public streaming you'll configure a gateway to forward to social RTMP endpoints (YouTube/Facebook/Twitch).</footer>
-  </div>
+    <!-- Publish Controls -->
+    <div class="card">
+      <h3>🚀 Go Live (WebRTC → Gateway)</h3>
+      <label>Signaling Server URL (your MediaMTX / custom gateway)</label>
+      <input type="url" id="serverUrl" placeholder="https://your-gateway.com/publish" value="" />
 
-  <div class="col" style="width:360px">
-    <div class="controls">
-      <strong>Avatar preview</strong>
-      <div id="avatarPreview" style="width:100%;height:260px;border-radius:8px;background:#071028;display:flex;align-items:center;justify-content:center"></div>
-
-      <hr />
-      <div>
-        <strong>How to use</strong>
-        <ul>
-          <li>Choose face color / eyes / mouth.</li>
-          <li>Click "Toggle Avatar" to overlay the avatar during preview.</li>
-          <li>Enter gateway URL and "Start Publish" to send to your media gateway.</li>
-        </ul>
+      <div style="display:flex;gap:12px;margin-top:16px">
+        <button id="publishBtn" class="success">START STREAM</button>
+        <button id="stopBtn" disabled>STOP</button>
       </div>
 
-      <hr />
-      <div>
-        <strong>Helpful links</strong>
-        <ul>
-          <li><a href="https://github.com/bluenviron/mediamtx" target="_blank">MediaMTX (self-hosted gateway)</a></li>
-          <li><a href="https://github.com/godka/kurento-rtmp" target="_blank">Kurento RTMP demo</a></li>
-          <li><a href="https://www.npmjs.com/package/@api.video/browser-to-rtmp" target="_blank">browser-to-rtmp examples</a></li>
-        </ul>
+      <div style="margin-top:16px;font-size:13px;color:var(--text-muted)">
+        <strong>Recommended free gateways:</strong><br>
+        • <a href="https://github.com/bluenviron/mediamtx" target="_blank" style="color:#8b46ff">MediaMTX</a> (best)<br>
+        • <a href="https://github.com/godka/kurento-rtmp" target="_blank" style="color:#8b46ff">Kurento RTMP</a><br>
+        • api.video browser-to-rtmp
       </div>
+    </div>
+
+    <div class="footer">
+      Streamlabs-style Lite • Mobile Ready • No app install needed<br>
+      Made with ❤️ for mobile streamers
     </div>
   </div>
 
 <script>
-(async function(){
+(async () => {
   const video = document.getElementById('preview');
   const canvas = document.getElementById('composite');
-  const avatarPreview = document.getElementById('avatarPreview');
+  const ctx = canvas.getContext('2d');
+  const status = document.getElementById('status');
   const faceColor = document.getElementById('faceColor');
   const eyeStyle = document.getElementById('eyeStyle');
   const mouthStyle = document.getElementById('mouthStyle');
-  const toggleAvatarBtn = document.getElementById('toggleAvatar');
+  const toggleAvatarBtn = document.getElementById('toggleAvatarBtn');
+  const avatarPreview = document.getElementById('avatarPreview');
   const publishBtn = document.getElementById('publishBtn');
   const stopBtn = document.getElementById('stopBtn');
   const serverUrlInput = document.getElementById('serverUrl');
 
-  let localStream = null;
+  let stream = null;
   let pc = null;
-  let avatarOn = true;
+  let avatarEnabled = true;
+  let publishing = false;
 
-  // start webcam
-  try{
-    localStream = await navigator.mediaDevices.getUserMedia({video:{width:1280,height:720}, audio:true});
-    video.srcObject = localStream;
-  }catch(err){
-    alert('Could not get camera/mic: ' + err.message);
+  // Mobile fix: playsinline + autoplay
+  video.playsInline = true;
+
+  // Get camera/mic
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({
+      video: { width: {ideal: 1280}, height: {ideal: 720} },
+      audio: true
+    });
+    video.srcObject = stream;
+  } catch (e) {
+    alert("Camera/Mic access denied or not available:\n" + e.message);
     return;
   }
 
-  // prepare canvas same size as video
-  video.addEventListener('loadedmetadata', ()=>{
+  // Canvas resize with video
+  video.onloadedmetadata = () => {
     canvas.width = video.videoWidth;
     canvas.height = video.videoHeight;
-    canvas.style.display = 'block';
-    canvas.style.width = '100%';
-    drawLoop();
-  });
+    canvas.style.position = 'absolute';
+    canvas.style.top = '0'; canvas.style.left = '0';
+    canvas.style.width = '100%'; canvas.style.height = '100%';
+    video.parentNode.appendChild(canvas);
+    draw();
+  };
 
-  // draw loop: video + avatar overlay
-  function drawLoop(){
-    const ctx = canvas.getContext('2d');
-    if(video.readyState>=2){
-      ctx.drawImage(video,0,0,canvas.width,canvas.height);
-      if(avatarOn){
-        drawAvatar(ctx, canvas.width, canvas.height);
-      }
+  function draw() {
+    if (video.readyState >= 2) {
+      ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+      if (avatarEnabled) drawAvatar();
     }
-    requestAnimationFrame(drawLoop);
+    requestAnimationFrame(draw);
   }
 
-  function drawAvatar(ctx,w,h){
-    // simple SVG-like avatar drawn onto canvas (centered circle face)
-    const faceR = Math.min(w,h)/5;
-    const cx = w*0.2 + faceR;
-    const cy = h*0.2 + faceR;
+  function drawAvatar() {
+    const size = Math.min(canvas.width, canvas.height) * 0.32;
+    const x = canvas.width * 0.5;
+    const y = canvas.height * 0.18;
 
-    // face
-    ctx.beginPath();
-    ctx.arc(cx,cy,faceR,0,Math.PI*2);
+    // Face
     ctx.fillStyle = faceColor.value;
+    ctx.beginPath();
+    ctx.arc(x, y, size / 2, 0, Math.PI * 2);
     ctx.fill();
 
-    // eyes
+    // Shadow
+    ctx.fillStyle = 'rgba(0,0,0,0.3)';
+    ctx.beginPath();
+    ctx.arc(x + 8, y + 12, size / 2, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Eyes
     ctx.fillStyle = '#000';
-    if(eyeStyle.value === 'normal'){
-      ctx.fillRect(cx - faceR/3, cy - faceR/6, 10, 10);
-      ctx.fillRect(cx + faceR/6, cy - faceR/6, 10, 10);
-    }else if(eyeStyle.value === 'happy'){
-      ctx.beginPath(); ctx.arc(cx - faceR/3 + 5, cy - faceR/12, 6, 0, Math.PI); ctx.stroke();
-      ctx.beginPath(); ctx.arc(cx + faceR/6 + 5, cy - faceR/12, 6, 0, Math.PI); ctx.stroke();
-    }else{
-      // angry
-      ctx.fillRect(cx - faceR/3, cy - faceR/8, 14, 6);
-      ctx.fillRect(cx + faceR/6 - 2, cy - faceR/8, 14, 6);
+    const eyeY = y - size * 0.15;
+    const eyeXOffset = size * 0.2;
+    if (eyeStyle.value === 'Happy') {
+      ctx.beginPath(); ctx.arc(x - eyeXOffset, eyeY, 10, 0.2 * Math.PI, 0.8 * Math.PI); ctx.strokeStyle = '#000'; ctx.lineWidth = 4; ctx.stroke();
+      ctx.beginPath(); ctx.arc(x + eyeXOffset, eyeY, 10, 0.2 * Math.PI, 0.8 * Math.PI); ctx.stroke();
+    } else if (eyeStyle.value === 'Wink') {
+      ctx.fillRect(x - eyeXOffset - 10, eyeY - 4, 20, 8);
+      ctx.beginPath(); ctx.arc(x + eyeXOffset, eyeY + 4, 10, 0, Math.PI * 2); ctx.fill();
+    } else {
+      ctx.fillRect(x - eyeXOffset - 8, eyeY - 8, 16, 16);
+      ctx.fillRect(x + eyeXOffset - 8, eyeY - 8, 16, 16);
     }
 
-    // mouth
+    // Mouth
     ctx.strokeStyle = '#000';
-    ctx.lineWidth = 3;
-    if(mouthStyle.value==='smile'){
-      ctx.beginPath(); ctx.arc(cx, cy + faceR/6, faceR/4, 0, Math.PI); ctx.stroke();
-    }else if(mouthStyle.value==='surprised'){
-      ctx.beginPath(); ctx.arc(cx, cy + faceR/6, 10, 0, Math.PI*2); ctx.fill();
-    }else{
-      ctx.beginPath(); ctx.moveTo(cx - 16, cy + faceR/6); ctx.lineTo(cx + 16, cy + faceR/6); ctx.stroke();
+    ctx.lineWidth = 5;
+    const mouthY = y + size * 0.15;
+    if (mouthStyle.value === 'Smile') {
+      ctx.beginPath(); ctx.arc(x, mouthY, size * 0.25, 0, Math.PI); ctx.stroke();
+    } else if (mouthStyle.value === 'Surprised') {
+      ctx.beginPath(); ctx.arc(x, mouthY + 10, 18, 0, Math.PI * 2); ctx.fill();
+    } else if (mouthStyle.value === 'Tongue') {
+      ctx.fillStyle = '#ff6666'; ctx.beginPath(); ctx.arc(x, mouthY, 20, 0, Math.PI); ctx.fill();
+      ctx.fillStyle = '#000'; ctx.fillRect(x - 20, mouthY - 5, 40, 10);
+    } else {
+      ctx.beginPath(); ctx.moveTo(x - 25, mouthY); ctx.lineTo(x + 25, mouthY); ctx.stroke();
     }
-
-    // small drop shadow for legibility
-    ctx.globalAlpha = 0.08;
-    ctx.fillStyle = '#000';
-    ctx.fillRect(cx - faceR - 6, cy + faceR + 8, faceR*2 + 12, 18);
-    ctx.globalAlpha = 1;
   }
 
-  // update avatar preview box
-  function renderAvatarPreview(){
+  // Avatar preview box
+  function updateAvatarPreview() {
     avatarPreview.innerHTML = '';
-    const svg = document.createElementNS('http://www.w3.org/2000/svg','svg');
-    svg.setAttribute('width','320'); svg.setAttribute('height','240');
-    const face = document.createElementNS(svg.namespaceURI,'circle');
-    face.setAttribute('cx',80); face.setAttribute('cy',80); face.setAttribute('r',60);
-    face.setAttribute('fill', faceColor.value);
-    svg.appendChild(face);
-    // simple eyes/mouth as text placeholders
-    const eyes = document.createElementNS(svg.namespaceURI,'text');
-    eyes.setAttribute('x',60); eyes.setAttribute('y',90); eyes.textContent = (eyeStyle.value==='happy'?'^^':'--');
-    eyes.setAttribute('font-size',24);
-    svg.appendChild(eyes);
-    const mouth = document.createElementNS(svg.namespaceURI,'text');
-    mouth.setAttribute('x',60); mouth.setAttribute('y',120); mouth.textContent = (mouthStyle.value==='smile'?')':mouthStyle.value==='surprised'?'O':'-');
-    mouth.setAttribute('font-size',28);
-    svg.appendChild(mouth);
-    avatarPreview.appendChild(svg);
+    const svg = `<svg viewBox="0 0 160 160 160" width="180" height="180">
+      <circle cx="80" cy="80" r="50" fill="${faceColor.value}"/>
+      <text x="55" y="85" font-size="30">${eyeStyle.value === 'Happy' ? '^_^' : eyeStyle.value === 'Wink' ? ';)' : '•_•'}</text>
+      <text x="65" y="115" font-size="35">${mouthStyle.value === 'Smile' ? ')" : mouthStyle.value === 'Surprised' ? 'O' : mouthStyle.value === 'Tongue' ? ':P' : '—'}</text>
+    </svg>`;
+    avatarPreview.innerHTML = svg;
   }
+  [faceColor, eyeStyle, mouthStyle].forEach(el => el.addEventListener('input', updateAvatarPreview));
+  updateAvatarPreview();
 
-  [faceColor, eyeStyle, mouthStyle].forEach(el=>el.addEventListener('input', renderAvatarPreview));
-  renderAvatarPreview();
+  toggleAvatarBtn.onclick = () => {
+    avatarEnabled = !avatarEnabled;
+    toggleAvatarBtn.textContent = avatarEnabled ? 'Hide Avatar Overlay' : 'Show Avatar Overlay';
+  };
 
-  toggleAvatarBtn.addEventListener('click', ()=>{
-    avatarOn = !avatarOn;
-    toggleAvatarBtn.textContent = avatarOn? 'Toggle Avatar' : 'Show Avatar (off)';
-  });
+  // Collapsible avatar panel
+  document.getElementById('avatarToggle').onclick = () => {
+    const panel = document.getElementById('avatarPanel');
+    panel.classList.toggle('active');
+    document.querySelector('#avatarToggle').classList.toggle('active');
+  };
 
-  // PUBLISH: create a WebRTC PeerConnection and send webcam+composited canvas as track
-  publishBtn.addEventListener('click', async ()=>{
-    const serverUrl = serverUrlInput.value.trim();
-    if(!serverUrl){ alert('Please provide your gateway signaling URL.'); return; }
+  // Publish logic
+  publishBtn.onclick = async () => {
+    const url = serverUrlInput.value.trim();
+    if (!url) return alert("Please enter your gateway URL");
 
     publishBtn.disabled = true;
-    try{
-      // create a stream that mixes video (canvas) + audio
-      const mixedStream = new MediaStream();
-      // canvas capture (video + avatar overlay)
-      const captureStream = canvas.captureStream(30); // 30fps
-      captureStream.getVideoTracks().forEach(t=>mixedStream.addTrack(t));
-      // audio from localStream
-      localStream.getAudioTracks().forEach(t=>mixedStream.addTrack(t));
+    status.textContent = "CONNECTING...";
+    status.style.background = "#ff9900";
+
+    try {
+      const mixed = new MediaStream();
+      canvas.captureStream(30).getTracks().forEach(t => mixed.addTrack(t));
+      stream.getAudioTracks().forEach(t => mixed.addTrack(t));
 
       pc = new RTCPeerConnection();
-      // attach tracks
-      mixedStream.getTracks().forEach(track => pc.addTrack(track, mixedStream));
 
-      // optional: show remote track if gateway returns any (not necessary for publish-only)
-      pc.ontrack = (e)=>{ console.log('remote track', e); };
+      mixed.getTracks().forEach(track => pc.addTrack(track, mixed));
 
-      // create offer
       const offer = await pc.createOffer();
       await pc.setLocalDescription(offer);
 
-      // send SDP to signaling endpoint (gateway) - expect answer SDP in response
-      // The gateway *must* implement an HTTP endpoint that accepts {sdp: offer.sdp} and returns {sdp: answer.sdp}
-      const res = await fetch(serverUrl, {
-        method:'POST', headers:{'Content-Type':'application/json'},
-        body: JSON.stringify({sdp: offer.sdp})
+      const res = await fetch(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ sdp: offer.sdp })
       });
-      if(!res.ok) throw new Error('Signaling server returned ' + res.status);
-      const json = await res.json();
-      if(!json.sdp) throw new Error('No SDP answer from gateway');
 
-      await pc.setRemoteDescription({type:'answer', sdp: json.sdp});
+      if (!res.ok) throw new Error("Server error " + res.status);
+      const { sdp: answer } = await res.json();
+      await pc.setRemoteDescription({ type: 'answer', sdp: answer });
 
+      publishing = true;
       stopBtn.disabled = false;
-      publishBtn.disabled = true;
-      alert('Publishing — gateway accepted the offer. Your gateway should forward to target RTMP (configure gateway separately).');
-    }catch(err){
+      publishBtn.textContent = "LIVE!";
+      status.innerHTML = '<span class="live-dot"></span> LIVE';
+      status.style.background = "#ff0066ff";
+    } catch (e) {
+      alert("Failed to start stream:\n" + e.message);
       publishBtn.disabled = false;
-      console.error(err);
-      alert('Publish failed: ' + err.message + '\nSee console for details.');
+      status.textContent = "ERROR";
+      status.style.background = "#ff0066";
     }
-  });
+  };
 
-  stopBtn.addEventListener('click', ()=>{
-    if(pc){ pc.getSenders().forEach(s=>{ try{s.track.stop()}catch{} }); pc.close(); pc=null; }
-    stopBtn.disabled = true; publishBtn.disabled = false;
-  });
-
+  stopBtn.onclick = () => {
+    if (pc) {
+      pc.close();
+      pc = null;
+    }
+    publishing = false;
+    stopBtn.disabled = true;
+    publishBtn.disabled = false;
+    publishBtn.textContent = "START STREAM";
+    status.textContent = "READY";
+    status.style.background = "rgba(0,0,0,0.7)";
+  };
 })();
 </script>
 </body>
